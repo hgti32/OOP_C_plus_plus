@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <cmath>
 
+using namespace std;
+
 class Shape {
 protected:
     long xs1, ys1, xs2, ys2;
@@ -50,8 +52,8 @@ public:
         HGDIOBJ oldPen = SelectObject(hdc, hPen);
         HGDIOBJ oldBrush = SelectObject(hdc, hBrush);
 
-        long dx = std::abs(xs2 - xs1);
-        long dy = std::abs(ys2 - ys1);
+        long dx = abs(xs2 - xs1);
+        long dy = abs(ys2 - ys1);
         Rectangle(hdc, xs1 - dx, ys1 - dy, xs1 + dx, ys1 + dy);
 
         SelectObject(hdc, oldPen);

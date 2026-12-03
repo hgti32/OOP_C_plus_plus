@@ -1,0 +1,41 @@
+# CLion
+.idea/
+cmake-build-*/
+cmake-build-debug/
+cmake-build-release/
+cmake-build-relwithdebinfo/
+cmake-build-minsizerel/
+
+# VS Code
+.vscode/
+
+# CMake
+/build/
+/out/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CMakeUserPresets.json
+compile_commands.json
+Testing/
+
+# Qt
+*.pro.user
+*.pro.user.*
+*.autosave
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+.qtc_clangd/
+
+# macOS
+.DS_Store
+
+# Зібрані файли
+*.o
+*.obj
+*.exe
+*.res
+*.app
+*.ilk
+*.pdb

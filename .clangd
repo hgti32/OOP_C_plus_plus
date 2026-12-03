@@ -1,0 +1,13 @@
+CompileFlags:
+  CompilationDatabase: /Users/marko/CLionProjects/OOP_C_plus_plus/cmake-build-debug
+  Add:
+    - -std=gnu++17
+    - -I/opt/homebrew/opt/qt/include
+    - -F/opt/homebrew/opt/qt/lib
+
+Diagnostics:
+  UnusedIncludes: None
+  MissingIncludes: None
+
+Index:
+  Background: Build
