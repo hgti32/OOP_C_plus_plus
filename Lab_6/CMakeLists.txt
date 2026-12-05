@@ -11,10 +11,6 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 qt_standard_project_setup()
 
-set(LAB6_COMMON
-    ipc.h
-)
-
 qt_add_executable(Lab6
     lab6_main.cpp
     lab6_window.h

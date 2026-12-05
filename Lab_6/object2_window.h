@@ -19,15 +19,12 @@ class Object2Window : public QMainWindow {
 public:
     explicit Object2Window(QWidget* parent = nullptr);
 
-    void generatePoints(int n, int xMin, int xMax, int yMin, int yMax);
-
-signals:
-    void generationFinished();
-
 private:
     void startServer();
     void onNewConnection();
     void handleSocket(QLocalSocket* socket);
+    void processCommand(QLocalSocket* socket, const QString& line);
+    void generatePoints(int n, int xMin, int xMax, int yMin, int yMax);
     void publishToClipboard() const;
 
     QLocalServer* server = nullptr;

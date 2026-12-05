@@ -5,7 +5,6 @@
 
 class QPainter;
 
-// Лаб.5: журнал 24 — класичний Singleton MyEditor; стилі як у лаб.4.
 enum class ShapeType {
     Point,
     Line,
@@ -61,7 +60,6 @@ public:
 class RectShape : public virtual Shape {
 public:
     void Show(QPainter& painter) override;
-    // Контур грані куба (два кути), без заливки — виклик із CubeWireframeShape.
     void showFrontFaceContour(QPainter& painter) const;
 };
 

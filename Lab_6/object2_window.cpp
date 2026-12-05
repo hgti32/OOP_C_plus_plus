@@ -2,27 +2,32 @@
 
 #include "ipc.h"
 
+#include <QApplication>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QHeaderView>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QRandomGenerator>
 #include <QTableWidget>
-#include <QLabel>
 #include <QVBoxLayout>
+#include <QEventLoop>
 #include <QWidget>
 
 Object2Window::Object2Window(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(QStringLiteral("Object2 — пари (x, y)"));
-    resize(420, 480);
-    move(40, 80);
+    resize(400, 460);
+
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+        const QRect avail = screen->availableGeometry();
+        move(avail.left() + 12, avail.top() + 28);
+    }
 
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
-    statusLabel = new QLabel(QStringLiteral("Очікування команди GEN від Lab6…"), central);
+    statusLabel = new QLabel(QStringLiteral("Стан: очікування GEN від Lab6"), central);
     statusLabel->setWordWrap(true);
     layout->addWidget(statusLabel);
     layout->addWidget(new QLabel(QStringLiteral("Згенеровані точки (x, y):")));
@@ -58,6 +63,8 @@ void Object2Window::onNewConnection() {
     if (!socket)
         return;
 
+    socket->setProperty("pending", QByteArray());
+
     connect(socket, &QLocalSocket::readyRead, this, [this, socket]() {
         if (socket->bytesAvailable() > 0)
             handleSocket(socket);
@@ -68,32 +75,42 @@ void Object2Window::onNewConnection() {
 }
 
 void Object2Window::handleSocket(QLocalSocket* socket) {
-    if (!socket || socket->property("lab6_done").toBool())
+    if (!socket)
         return;
 
-    const QByteArray raw = socket->readAll();
-    if (raw.isEmpty())
-        return;
+    QByteArray pending = socket->property("pending").toByteArray();
+    pending += socket->readAll();
+    int newline = 0;
+    while ((newline = pending.indexOf('\n')) >= 0) {
+        const QString line = QString::fromUtf8(pending.left(newline).trimmed());
+        pending = pending.mid(newline + 1);
+        if (!line.isEmpty())
+            processCommand(socket, line);
+    }
+    socket->setProperty("pending", pending);
+}
 
-    const QString msg = QString::fromUtf8(raw).trimmed();
-    const QStringList parts = msg.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-
+void Object2Window::processCommand(QLocalSocket* socket, const QString& line) {
     auto reply = [socket](const QByteArray& code) {
         socket->write(code);
         socket->flush();
     };
 
-    socket->setProperty("lab6_done", true);
+    if (line.startsWith(QLatin1String("PING"))) {
+        reply("OK\n");
+        return;
+    }
+
+    const QStringList parts = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 
     if (parts.size() >= 6 && parts[0] == QLatin1String("GEN")) {
         const int n = parts[1].toInt();
-        if (statusLabel) {
-            statusLabel->setText(QStringLiteral("Отримано GEN: nPoint=%1…").arg(n));
-            statusLabel->repaint();
-        }
+        if (statusLabel)
+            statusLabel->setText(QStringLiteral("Стан: обробка GEN (nPoint=%1)…").arg(n));
         generatePoints(n, parts[2].toInt(), parts[3].toInt(), parts[4].toInt(), parts[5].toInt());
         writeAckFile(genAckFilePath());
         reply("OK\n");
+        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         return;
     }
     if (!parts.isEmpty() && parts[0] == QLatin1String("QUIT")) {
@@ -128,11 +145,12 @@ void Object2Window::generatePoints(int n, int xMin, int xMax, int yMin, int yMax
     }
 
     publishToClipboard();
+    table->resizeColumnsToContents();
     if (statusLabel)
-        statusLabel->setText(QStringLiteral("Дані згенеровано. Буфер обміну оновлено."));
+        statusLabel->setText(QStringLiteral("Дані згенеровано (%1 точок).").arg(n));
+    show();
     raise();
     activateWindow();
-    emit generationFinished();
 }
 
 void Object2Window::publishToClipboard() const {

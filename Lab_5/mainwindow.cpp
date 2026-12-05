@@ -6,7 +6,6 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
-#include <QCloseEvent>
 #include <QFileDialog>
 #include <QHelpEvent>
 #include <QMenuBar>
@@ -73,7 +72,7 @@ QIcon makeShapeIcon(ShapeType type) {
     return QIcon(pixmap);
 }
 
-}  // namespace
+}
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     resize(960, 640);

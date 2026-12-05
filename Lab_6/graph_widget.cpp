@@ -28,8 +28,8 @@ void GraphWidget::paintEvent(QPaintEvent*) {
     painter.drawLine(plot.bottomLeft(), plot.topLeft());
     painter.drawLine(plot.bottomLeft(), plot.bottomRight());
 
-    painter.drawText(plot.bottomRight() + QPoint(8, 0), QStringLiteral("x"));
-    painter.drawText(plot.topLeft() + QPoint(-28, -8), QStringLiteral("y"));
+    painter.drawText(plot.bottomRight() + QPoint(6, 16), QStringLiteral("x"));
+    painter.drawText(plot.topLeft() + QPoint(-24, -6), QStringLiteral("y"));
 
     if (points_.isEmpty()) {
         painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("Немає даних"));

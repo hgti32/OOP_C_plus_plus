@@ -4,7 +4,7 @@
 #include <QVector>
 #include <QWidget>
 
-// Окремий модуль таблиці (без #include myeditor.h).
+
 class QTableWidget;
 
 class MyTable : public QWidget {

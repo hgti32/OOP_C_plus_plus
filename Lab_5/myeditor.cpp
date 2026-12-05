@@ -277,9 +277,15 @@ void MyEditor::drawRubber(QPainter& painter) const {
     case ShapeType::Point:
         break;
     case ShapeType::Line:
-    case ShapeType::LineWithCircles:
         painter.drawLine(startX, startY, prevX, prevY);
         break;
+    case ShapeType::LineWithCircles: {
+        painter.drawLine(startX, startY, prevX, prevY);
+        constexpr int r = 6;
+        painter.drawEllipse(QRect(startX - r, startY - r, 2 * r, 2 * r));
+        painter.drawEllipse(QRect(prevX - r, prevY - r, 2 * r, 2 * r));
+        break;
+    }
     case ShapeType::Rect:
         painter.drawRect(rectFromCenter(startX, startY, prevX, prevY));
         break;

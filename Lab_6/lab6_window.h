@@ -17,14 +17,16 @@ protected:
 private:
     void onRunVariant0();
     void stopManagedProcesses();
-    void prepareFreshObjects();
-    bool waitForServer(const QString& serverName, int timeoutMs) const;
+    void arrangeSessionWindows();
+    bool pingObject(const QString& serverName, int timeoutMs = 800) const;
+    bool waitForObjectReady(const QString& serverName, int timeoutMs);
     bool waitAckFile(const QString& path, int timeoutMs) const;
 
     QStringList executablePathCandidates(const QString& target) const;
     QString executablePath(const QString& target) const;
-    bool launchProcess(QProcess*& proc, const QString& target);
-    bool sendCommand(const QString& serverName, const QString& command, int timeoutMs = 3000);
+    void resetSession();
+    bool startManagedObject(QProcess*& proc, const QString& target);
+    bool sendCommand(const QString& serverName, const QString& command, int timeoutMs = 3000) const;
     bool runRemoteCommand(const QString& serverName, const QString& command, const QString& ackFile,
                           int timeoutMs);
     static bool clipboardHasPointRows(const QString& clipText);

@@ -33,7 +33,7 @@ vector<Point2> isometricCubeVertices(int x1, int y1, int x2, int y2) {
     return verts;
 }
 
-}  // namespace
+}
 
 QString shapeTypeKey(ShapeType type) {
     switch (type) {
@@ -150,20 +150,23 @@ void EllipseShape::Show(QPainter& painter) {
 }
 
 void LineWithCirclesShape::Show(QPainter& painter) {
-    const int x1 = xs1;
-    const int y1 = ys1;
-    const int x2 = xs2;
-    const int y2 = ys2;
+    const int savedX1 = xs1;
+    const int savedY1 = ys1;
+    const int savedX2 = xs2;
+    const int savedY2 = ys2;
 
     LineShape::Show(painter);
 
     constexpr int r = 6;
-    EllipseShape startCircle;
-    EllipseShape endCircle;
-    startCircle.Set(x1 - r, y1 - r, x1 + r, y1 + r);
-    endCircle.Set(x2 - r, y2 - r, x2 + r, y2 + r);
-    startCircle.Show(painter);
-    endCircle.Show(painter);
+    const auto drawMarkerAt = [this, &painter](int cx, int cy) {
+        Set(cx - r, cy - r, cx + r, cy + r);
+        EllipseShape::Show(painter);
+    };
+
+    drawMarkerAt(savedX1, savedY1);
+    drawMarkerAt(savedX2, savedY2);
+
+    Set(savedX1, savedY1, savedX2, savedY2);
 }
 
 void CubeWireframeShape::Show(QPainter& painter) {
@@ -174,13 +177,11 @@ void CubeWireframeShape::Show(QPainter& painter) {
 
     const vector<Point2> v = isometricCubeVertices(x1, y1, x2, y2);
 
-    // Лицьова грань — виклик RectShape::Show (контур без заливки).
     RectShape frontFace;
     frontFace.Set(x1, y1, x2, y2);
     painter.setPen(QPen(QColor(0, 60, 120), 2));
     frontFace.showFrontFaceContour(painter);
 
-    // Ребра, крім лицьової грані (вона вже від прямокутника).
     const int edges[8][2] = {
         {4, 5}, {5, 6}, {6, 7}, {7, 4},
         {0, 4}, {1, 5}, {2, 6}, {3, 7},

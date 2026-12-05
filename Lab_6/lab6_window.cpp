@@ -2,8 +2,8 @@
 
 #include "ipc.h"
 
+#include <QApplication>
 #include <QClipboard>
-#include <QGuiApplication>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDialog>
@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QLabel>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -18,10 +19,10 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
-#include <QFile>
-#include <QFileInfo>
+#include <QScreen>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QEventLoop>
 #include <QThread>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -38,12 +39,8 @@ Lab6Window::Lab6Window(QWidget* parent) : QMainWindow(parent) {
 
     auto* info = new QLabel(
         QStringLiteral(
-            "Лабораторна №6, варіант 0 (Ж=24, mod 4 = 0).\n\n"
-            "1) Натисни «Виконати варіант 0».\n"
-            "2) Введи nPoint, xMin, xMax, yMin, yMax.\n"
-            "3) Lab6 сам запустить Object2 і Object3, передасть дані.\n\n"
-            "Якщо Object2/Object3 порожні — ти просто відкрив їх окремо,\n"
-            "спочатку керуй усім із цього вікна."),
+            "Лабораторна №6, варіант 0 (Ж=24).\n"
+            "Меню «Робота» → параметри nPoint, xMin, xMax, yMin, yMax → Виконати."),
         central);
     info->setWordWrap(true);
     layout->addWidget(info);
@@ -56,6 +53,7 @@ Lab6Window::Lab6Window(QWidget* parent) : QMainWindow(parent) {
 
     auto* menu = menuBar()->addMenu(QStringLiteral("Робота"));
     menu->addAction(QStringLiteral("Варіант 0 (точки та графік)"), this, &Lab6Window::onRunVariant0);
+    menu->addSeparator();
     menu->addAction(QStringLiteral("Вихід"), this, &QWidget::close);
 }
 
@@ -68,17 +66,27 @@ void Lab6Window::closeEvent(QCloseEvent* event) {
     QMainWindow::closeEvent(event);
 }
 
+void Lab6Window::arrangeSessionWindows() {
+    // Лише зсуваємо Lab6 вниз по центру, розмір вікна не змінюємо.
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+        const QRect avail = screen->availableGeometry();
+        const int x = avail.left() + (avail.width() - width()) / 2;
+        const int y = avail.bottom() - height() - 24;
+        move(x, qMax(avail.top(), y));
+    }
+    show();
+    raise();
+}
+
 QStringList Lab6Window::executablePathCandidates(const QString& target) const {
     QStringList candidates;
     const QDir appDir(QCoreApplication::applicationDirPath());
 
 #if defined(Q_OS_MACOS)
-    // CMake MACOSX_BUNDLE: …/Lab_6/{Lab6,Object2}.app/Contents/MacOS/<exe>
-    // НЕ ../X.app з MacOS — це потрапляє ВСЕРЕДИНУ Lab6.app/Contents/.
     candidates << appDir.absoluteFilePath(QStringLiteral("../../../%1.app/Contents/MacOS/%1").arg(target));
 
     QDir siblingBundles(QCoreApplication::applicationDirPath());
-    if (siblingBundles.cd(QStringLiteral("../../.."))) // каталог Lab_6
+    if (siblingBundles.cd(QStringLiteral("../../..")))
         candidates << siblingBundles.absoluteFilePath(QStringLiteral("%1.app/Contents/MacOS/%1").arg(target));
 #endif
     candidates << appDir.absoluteFilePath(target);
@@ -94,20 +102,19 @@ QString Lab6Window::executablePath(const QString& target) const {
     return candidates.isEmpty() ? target : candidates.constFirst();
 }
 
-bool Lab6Window::waitForServer(const QString& serverName, int timeoutMs) const {
-    const int step = 150;
-    int waited = 0;
-    while (waited < timeoutMs) {
-        QLocalSocket probe;
-        probe.connectToServer(serverName);
-        if (probe.waitForConnected(step)) {
-            probe.disconnectFromServer();
-            probe.waitForDisconnected(300);
+bool Lab6Window::pingObject(const QString& serverName, int timeoutMs) const {
+    return sendCommand(serverName, QStringLiteral("PING\n"), timeoutMs);
+}
+
+bool Lab6Window::waitForObjectReady(const QString& serverName, int timeoutMs) {
+    const int step = 80;
+    for (int waited = 0; waited < timeoutMs; waited += step) {
+        if (pingObject(serverName, step + 200))
             return true;
-        }
-        waited += step;
+        QApplication::processEvents(QEventLoop::AllEvents, 40);
+        QThread::msleep(static_cast<unsigned long>(step));
     }
-    return false;
+    return pingObject(serverName, timeoutMs);
 }
 
 bool Lab6Window::waitAckFile(const QString& path, int timeoutMs) const {
@@ -120,16 +127,22 @@ bool Lab6Window::waitAckFile(const QString& path, int timeoutMs) const {
     return QFile::exists(path);
 }
 
-bool Lab6Window::launchProcess(QProcess*& proc, const QString& target) {
+void Lab6Window::resetSession() {
+    stopManagedProcesses();
+    QLocalServer::removeServer(QLatin1String(kObject2ServerName()));
+    QLocalServer::removeServer(QLatin1String(kObject3ServerName()));
+    QFile::remove(genAckFilePath());
+    QFile::remove(plotAckFilePath());
+    QThread::msleep(200);
+    QApplication::processEvents();
+}
+
+bool Lab6Window::startManagedObject(QProcess*& proc, const QString& target) {
     const QString server = (target == QLatin1String("Object2")) ? QLatin1String(kObject2ServerName())
                                                                   : QLatin1String(kObject3ServerName());
 
     if (!proc)
         proc = new QProcess(this);
-    else if (proc->state() != QProcess::NotRunning) {
-        proc->kill();
-        proc->waitForFinished(3000);
-    }
 
     const QString path = executablePath(target);
     if (!QFile::exists(path)) {
@@ -140,14 +153,16 @@ bool Lab6Window::launchProcess(QProcess*& proc, const QString& target) {
             QStringLiteral(
                 "Не знайдено %1 (Lab6 має запустити його сам).\n\n"
                 "Перевірені шляхи:\n%2\n\n"
-                "Очікувана структура (поруч):\n"
-                "…/Lab_6/Lab6.app\n"
-                "…/Lab_6/Object2.app\n"
-                "…/Lab_6/Object3.app\n\n"
-                "Збірка:\n"
-                "cmake --build cmake-build-debug --target Lab6 Object2 Object3")
+                "Збірка: cmake --build cmake-build-debug --target Lab6 Object2 Object3")
                 .arg(target, tried));
         return false;
+    }
+
+    if (proc->state() != QProcess::NotRunning) {
+        proc->terminate();
+        proc->waitForFinished(2000);
+        if (proc->state() != QProcess::NotRunning)
+            proc->kill();
     }
 
     proc->start(path, {});
@@ -156,10 +171,15 @@ bool Lab6Window::launchProcess(QProcess*& proc, const QString& target) {
         return false;
     }
 
-    if (!waitForServer(server, 8000))
+    if (!waitForObjectReady(server, 15000)) {
+        QMessageBox::warning(
+            this,
+            QStringLiteral("Lab6"),
+            QStringLiteral("%1 не відповідає на PING.\nЗакрий усі копії Object2/Object3 і повтори.")
+                .arg(target));
         return false;
+    }
 
-    QThread::msleep(200);
     return true;
 }
 
@@ -169,7 +189,7 @@ bool Lab6Window::clipboardHasPointRows(const QString& clipText) {
     if (!lines.isEmpty() && lines[0].startsWith(clipboardDataMimeHint()))
         start = 1;
 
-  for (int i = start; i < lines.size(); ++i) {
+    for (int i = start; i < lines.size(); ++i) {
         const QStringList pair = lines[i].trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (pair.size() >= 2)
             return true;
@@ -177,39 +197,15 @@ bool Lab6Window::clipboardHasPointRows(const QString& clipText) {
     return false;
 }
 
-void Lab6Window::prepareFreshObjects() {
-    sendCommand(QLatin1String(kObject2ServerName()), QStringLiteral("QUIT\n"), 400);
-    sendCommand(QLatin1String(kObject3ServerName()), QStringLiteral("QUIT\n"), 400);
-
-    auto terminateProc = [](QProcess* proc) {
-        if (!proc || proc->state() == QProcess::NotRunning)
-            return;
-        proc->terminate();
-        proc->waitForFinished(1500);
-        if (proc->state() != QProcess::NotRunning)
-            proc->kill();
-    };
-
-    terminateProc(object2Process);
-    terminateProc(object3Process);
-
-    QLocalServer::removeServer(QLatin1String(kObject2ServerName()));
-    QLocalServer::removeServer(QLatin1String(kObject3ServerName()));
-    QFile::remove(genAckFilePath());
-    QFile::remove(plotAckFilePath());
-    QThread::msleep(350);
-}
-
 bool Lab6Window::runRemoteCommand(const QString& serverName, const QString& command, const QString& ackFile,
                                   int timeoutMs) {
     QFile::remove(ackFile);
-    const bool socketOk = sendCommand(serverName, command, timeoutMs);
-    if (socketOk)
+    if (sendCommand(serverName, command, timeoutMs))
         return true;
     return waitAckFile(ackFile, timeoutMs);
 }
 
-bool Lab6Window::sendCommand(const QString& serverName, const QString& command, int timeoutMs) {
+bool Lab6Window::sendCommand(const QString& serverName, const QString& command, int timeoutMs) const {
     QLocalSocket socket;
     socket.connectToServer(serverName);
     if (!socket.waitForConnected(timeoutMs))
@@ -265,18 +261,35 @@ void Lab6Window::onRunVariant0() {
     form->addRow(QStringLiteral("yMax"), yMax);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    if (QPushButton* ok = buttons->button(QDialogButtonBox::Ok))
+        ok->setText(QStringLiteral("Виконати"));
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    prepareFreshObjects();
+    statusBar()->showMessage(QStringLiteral("Підготовка сеансу (Object2, Object3)…"));
+    QApplication::processEvents();
 
-    if (!launchProcess(object2Process, QStringLiteral("Object2")))
+    resetSession();
+
+    if (!startManagedObject(object2Process, QStringLiteral("Object2"))) {
+        statusBar()->showMessage(QStringLiteral("Помилка: Object2 не готовий."));
         return;
-    if (!launchProcess(object3Process, QStringLiteral("Object3")))
+    }
+    statusBar()->showMessage(QStringLiteral("Object2 готовий, запуск Object3…"));
+    QApplication::processEvents();
+
+    if (!startManagedObject(object3Process, QStringLiteral("Object3"))) {
+        statusBar()->showMessage(QStringLiteral("Помилка: Object3 не готовий."));
         return;
+    }
+
+    statusBar()->showMessage(QStringLiteral("Надсилання GEN до Object2…"));
+    QApplication::processEvents();
+
+    arrangeSessionWindows();
 
     const QString genCmd = QStringLiteral("GEN %1 %2 %3 %4 %5\n")
                                .arg(nSpin->value())
@@ -294,29 +307,30 @@ void Lab6Window::onRunVariant0() {
 
     const QString clip = QGuiApplication::clipboard()->text();
     if (!genOk || !clipboardHasPointRows(clip)) {
-        QMessageBox::warning(
-            this,
-            QStringLiteral("Lab6"),
-            QStringLiteral(
-                "Object2 не згенерував точки (GEN не дійшов або таблиця порожня).\n\n"
-                "Закрий усі Object2/Object3, запусти лише Lab6 і повтори.\n"
-                "У Object2 зверху має з’явитись «Отримано GEN…», потім таблиця з x,y."));
+        QMessageBox::warning(this, QStringLiteral("Lab6"),
+                             QStringLiteral("Object2 не згенерував точки (GEN / буфер обміну)."));
+        statusBar()->showMessage(QStringLiteral("Помилка GEN."));
         return;
     }
 
-    const bool plotOk = runRemoteCommand(QLatin1String(kObject3ServerName()), QStringLiteral("PLOT\n"),
-                                         plotAckFilePath(), 8000);
+    const bool plotOk =
+        runRemoteCommand(QLatin1String(kObject3ServerName()), QStringLiteral("PLOT\n"), plotAckFilePath(), 8000);
     if (!plotOk) {
-        QMessageBox::warning(this, QStringLiteral("Lab6"), QStringLiteral("Object3 не виконав PLOT."));
+        QMessageBox::warning(this, QStringLiteral("Lab6"),
+                             QStringLiteral("Object3 не виконав PLOT (перевір вікно графіка)."));
         return;
     }
 
-    statusBar()->showMessage(QStringLiteral("Готово: точки в Object2, графік у Object3."));
+    arrangeSessionWindows();
+    raise();
+    activateWindow();
+    statusBar()->showMessage(
+        QStringLiteral("Сеанс завершено. Object2 — таблиця, Object3 — графік. Можна повторити «Робота»."));
 }
 
 void Lab6Window::stopManagedProcesses() {
-    sendCommand(QLatin1String(kObject2ServerName()), QStringLiteral("QUIT\n"), 500);
-    sendCommand(QLatin1String(kObject3ServerName()), QStringLiteral("QUIT\n"), 500);
+    sendCommand(QLatin1String(kObject2ServerName()), QStringLiteral("QUIT\n"), 800);
+    sendCommand(QLatin1String(kObject3ServerName()), QStringLiteral("QUIT\n"), 800);
 
     auto terminateProc = [](QProcess* proc) {
         if (!proc || proc->state() == QProcess::NotRunning)

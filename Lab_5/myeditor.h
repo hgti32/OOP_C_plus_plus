@@ -18,7 +18,6 @@ struct ShapeRecord {
     int y2 = 0;
 };
 
-// Класичний Singleton (журнал 24 — парний).
 class MyEditor : public QWidget {
     Q_OBJECT
 
